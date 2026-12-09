@@ -303,12 +303,17 @@ export default function LoginPage({
       {/* Public Business Identity Footer for Visitors & Meta Domain Verification */}
       <footer className="login-public-footer">
         <div className="login-public-footer-inner">
-          <div>
-            <span className="login-public-footer-brand">LAXMI ENTERPRISES</span>
-            <span> — Animal Feed, Farmer &amp; Dairy Supplies CRM</span>
-            <span style={{ marginLeft: 8, opacity: 0.85 }}>(Udyam Reg: UDYAM-MH-04-0130593)</span>
+          <div style={{ maxWidth: 560 }}>
+            <div>
+              <span className="login-public-footer-brand">LAXMI ENTERPRISES</span>
+              <span> — Animal Feed, Farmer &amp; Dairy Supplies CRM</span>
+              <span style={{ marginLeft: 8, opacity: 0.85 }}>(Udyam Reg: UDYAM-MH-04-0130593)</span>
+            </div>
+            <div style={{ marginTop: 4, lineHeight: 1.45 }}>
+              CRM portal for tracking customer, farmer, dairy &amp; exhibition lead records and sending consented product &amp; offer updates via WhatsApp.
+            </div>
             <div style={{ marginTop: 4 }}>
-              Zalta, Chikalthana, Aurangabad, Maharashtra - 431007, India
+              <strong>Registered Address:</strong> Zalta, Chikalthana, Aurangabad, Maharashtra - 431007, India
             </div>
           </div>
           <div className="login-public-footer-links">
@@ -317,7 +322,7 @@ export default function LoginPage({
             <a href="mailto:renukakrushna616@gmail.com">renukakrushna616@gmail.com</a>
             <span>•</span>
             <a href="/privacy-policy.html" target="_blank" rel="noopener noreferrer">
-              Privacy Policy
+              Privacy Policy &amp; Data Deletion
             </a>
           </div>
         </div>
