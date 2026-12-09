@@ -1,15 +1,16 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import {
   Users, Plus, Search, MessageCircle, MapPin, CheckCircle2, Send,
-  Building2, Wheat, Milk, Tractor, Eye, X, Phone, Calendar
+  Building2, Wheat, Milk, Tractor, Eye, X, Phone, Calendar, Sparkles, Clock, AlertCircle
 } from "lucide-react";
 import ExpoLeadModal from "./ExpoLeadModal";
 import ExpoLeadViewModal from "./ExpoLeadViewModal";
 import WhatsAppBulkModal from "./WhatsAppBulkModal";
+import WhatsAppTemplateModal from "./WhatsAppTemplateModal";
 import MobileRecordCard from "./responsive/MobileRecordCard";
 import ResponsiveKpiGrid from "./responsive/ResponsiveKpiGrid";
 import ResponsiveDataTable from "./responsive/ResponsiveDataTable";
-import { createExpoLead, updateExpoLead } from "../services/expoApi";
+import { createExpoLead, updateExpoLead, getWhatsAppTemplates } from "../services/expoApi";
 
 // Field-name fallbacks
 const getMobile = (l) => l.mobile || l.mobileNumber || l.phone || l.contact || "";
@@ -58,7 +59,62 @@ export default function ExpoPage({
   const [editingLead, setEditingLead] = useState(null);
   const [viewingLead, setViewingLead] = useState(null);
   const [whatsAppModalOpen, setWhatsAppModalOpen] = useState(false);
+  const [templateModalOpen, setTemplateModalOpen] = useState(false);
+  const [preselectedTemplateId, setPreselectedTemplateId] = useState("");
   const [selectedLeadIds, setSelectedLeadIds] = useState(new Set());
+
+  // Meta WhatsApp template sync & approval notification state
+  const [templateState, setTemplateState] = useState({
+    templates: [],
+    wabaConfigured: false,
+    canCreateImageTemplate: false,
+  });
+  const [approvedNotice, setApprovedNotice] = useState(null);
+  const [rejectedNotice, setRejectedNotice] = useState(null);
+
+  const refreshTemplates = useCallback(async (notifyManual = false) => {
+    try {
+      const data = await getWhatsAppTemplates();
+      const list = Array.isArray(data?.templates) ? data.templates : [];
+      setTemplateState({
+        templates: list,
+        wabaConfigured: !!data?.wabaConfigured,
+        canCreateImageTemplate: !!data?.canCreateImageTemplate,
+      });
+
+      if (data?.newlyApproved?.length) {
+        const first = data.newlyApproved[0];
+        setApprovedNotice(first);
+        showToast?.(`✓ Template "${first.label || first.name}" is APPROVED by Meta and ready to send!`);
+      } else if (data?.newlyRejected?.length) {
+        const rej = data.newlyRejected[0];
+        setRejectedNotice(rej);
+        showToast?.(`⚠ Template "${rej.label || rej.name}" was rejected by Meta.`);
+      } else if (notifyManual) {
+        const pending = list.filter((t) => t.status === "PENDING").length;
+        const approved = list.filter((t) => t.status === "APPROVED").length;
+        showToast?.(`✓ Synced with Meta: ${approved} approved, ${pending} pending review`);
+      }
+    } catch {
+      // Ignore silent background sync errors
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    refreshTemplates(false);
+  }, [refreshTemplates]);
+
+  const pendingTemplates = useMemo(
+    () => templateState.templates.filter((t) => t.status === "PENDING"),
+    [templateState.templates]
+  );
+
+  // Poll every 20s while any template is waiting for Meta verification
+  useEffect(() => {
+    if (pendingTemplates.length === 0) return undefined;
+    const timer = setInterval(() => refreshTemplates(false), 20000);
+    return () => clearInterval(timer);
+  }, [pendingTemplates.length, refreshTemplates]);
 
   const nextLeadId = useMemo(() => {
     let maxNum = 0;
@@ -201,8 +257,22 @@ export default function ExpoPage({
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <button
             type="button"
+            className="outline"
+            onClick={() => setTemplateModalOpen(true)}
+            style={{ display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap", fontWeight: 600 }}
+          >
+            <Sparkles size={15} style={{ color: "var(--primary)" }} />
+            Templates
+            {pendingTemplates.length > 0 && (
+              <span style={{ fontSize: "0.7rem", padding: "1px 6px", borderRadius: 12, background: "rgba(245, 158, 11, 0.16)", color: "#d97706", fontWeight: 700 }}>
+                {pendingTemplates.length} pending
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
             className="primary"
-            onClick={() => setWhatsAppModalOpen(true)}
+            onClick={() => { setPreselectedTemplateId(""); setWhatsAppModalOpen(true); }}
             style={{ background: "#25D366", borderColor: "#25D366", color: "#fff", fontWeight: 700, display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}
           >
             <Send size={15} /> WhatsApp Bulk
@@ -217,6 +287,69 @@ export default function ExpoPage({
           </button>
         </div>
       </div>
+
+      {/* TEMPLATE APPROVAL / PENDING NOTIFICATION BANNERS */}
+      {approvedNotice && (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", background: "rgba(16, 185, 129, 0.12)", border: "1px solid rgba(16, 185, 129, 0.4)", borderRadius: 12, padding: "12px 16px", marginBottom: 14 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: "0.88rem", color: "#065f46" }}>
+            <CheckCircle2 size={18} style={{ color: "#059669", flexShrink: 0 }} />
+            <span>
+              Template <strong>{approvedNotice.label || approvedNotice.name}</strong> has been <strong>approved by Meta</strong> and is ready to send to your leads!
+            </span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                setPreselectedTemplateId(approvedNotice.id);
+                setApprovedNotice(null);
+                setWhatsAppModalOpen(true);
+              }}
+              style={{ background: "#25D366", borderColor: "#25D366", color: "#fff", fontSize: "0.82rem", padding: "6px 12px", fontWeight: 700, display: "flex", alignItems: "center", gap: 5 }}
+            >
+              <Send size={13} /> Send to All Leads
+            </button>
+            <button type="button" className="icon-btn" onClick={() => setApprovedNotice(null)} aria-label="Dismiss notice">
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {rejectedNotice && (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", background: "rgba(239, 68, 68, 0.1)", border: "1px solid rgba(239, 68, 68, 0.35)", borderRadius: 12, padding: "12px 16px", marginBottom: 14 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: "0.86rem", color: "#991b1b" }}>
+            <AlertCircle size={18} style={{ color: "#dc2626", flexShrink: 0 }} />
+            <span>
+              Template <strong>{rejectedNotice.label || rejectedNotice.name}</strong> was rejected by Meta
+              {rejectedNotice.reason ? `: ${rejectedNotice.reason}` : "."}
+            </span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button type="button" className="outline" onClick={() => { setRejectedNotice(null); setTemplateModalOpen(true); }} style={{ fontSize: "0.8rem", padding: "5px 10px" }}>
+              Open Templates
+            </button>
+            <button type="button" className="icon-btn" onClick={() => setRejectedNotice(null)} aria-label="Dismiss notice">
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!approvedNotice && pendingTemplates.length > 0 && (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", background: "rgba(245, 158, 11, 0.08)", border: "1px solid rgba(245, 158, 11, 0.3)", borderRadius: 10, padding: "9px 14px", marginBottom: 14, fontSize: "0.82rem" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Clock size={15} style={{ color: "#d97706", flexShrink: 0 }} />
+            <span>
+              <strong>{pendingTemplates.length}</strong> WhatsApp template{pendingTemplates.length > 1 ? "s" : ""} waiting for Meta approval — checking automatically.
+            </span>
+          </div>
+          <button type="button" className="outline" onClick={() => setTemplateModalOpen(true)} style={{ fontSize: "0.78rem", padding: "4px 10px" }}>
+            View Status
+          </button>
+        </div>
+      )}
 
       {/* DUAL-RESPONSIVE KPI GRID: 4-cols on Laptop, 2-cols on Mobile */}
       <ResponsiveKpiGrid cols={4}>
@@ -605,6 +738,24 @@ export default function ExpoPage({
         onSent={handleBroadcastLogged}
         activeExpoName={eventFilter !== "All" ? eventFilter : ""}
         activeSectorFilter={sectorFilter !== "All" ? sectorFilter : ""}
+        initialTemplateId={preselectedTemplateId}
+        onOpenTemplates={() => setTemplateModalOpen(true)}
+      />
+
+      <WhatsAppTemplateModal
+        isOpen={templateModalOpen}
+        onClose={() => setTemplateModalOpen(false)}
+        templates={templateState.templates}
+        wabaConfigured={templateState.wabaConfigured}
+        canCreateImageTemplate={templateState.canCreateImageTemplate}
+        company={company}
+        onRefreshTemplates={refreshTemplates}
+        onUseTemplate={(tpl) => {
+          setTemplateModalOpen(false);
+          setPreselectedTemplateId(tpl.id);
+          setWhatsAppModalOpen(true);
+        }}
+        showToast={showToast}
       />
 
       <ExpoLeadViewModal

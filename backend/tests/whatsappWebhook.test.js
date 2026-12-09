@@ -2,7 +2,8 @@ import { describe, it, mock, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "crypto";
 import { ExpoLead } from "../src/models/ExpoLead.js";
-import { verifyWebhook, receiveWebhook } from "../src/controllers/expoController.js";
+import { Company } from "../src/models/Company.js";
+import { verifyWebhook, receiveWebhook, compileTemplateBody } from "../src/controllers/expoController.js";
 import { isWebhookSignatureValid } from "../src/services/whatsappCloudService.js";
 
 function createMockRes() {
@@ -200,6 +201,63 @@ describe("WhatsApp Cloud Webhook", () => {
       assert.strictEqual(res.statusCode, 200);
       assert.strictEqual(fakeLead.extraData.whatsappConsent, false);
       assert.ok(fakeLead.extraData.whatsappOptOutAt);
+    });
+
+    it("updates stored template status when Meta sends message_template_status_update", async () => {
+      delete process.env.WHATSAPP_APP_SECRET;
+      const fakeCompany = {
+        extraData: {
+          whatsappTemplates: {
+            "winter_offer:en": { id: "winter_offer:en", name: "winter_offer", label: "Winter Offer", language: "en", status: "PENDING" },
+          },
+        },
+        async update(patch) {
+          this.extraData = patch.extraData;
+        },
+      };
+      mock.method(Company, "findOrCreate", async () => [fakeCompany, false]);
+
+      const res = createMockRes();
+      await receiveWebhook(
+        {
+          headers: {},
+          body: {
+            entry: [{
+              changes: [{
+                field: "message_template_status_update",
+                value: {
+                  event: "APPROVED",
+                  message_template_id: 998877,
+                  message_template_name: "winter_offer",
+                  message_template_language: "en",
+                  reason: "NONE",
+                },
+              }],
+            }],
+          },
+        },
+        res,
+        () => {}
+      );
+
+      assert.strictEqual(res.statusCode, 200);
+      assert.strictEqual(fakeCompany.extraData.whatsappTemplates["winter_offer:en"].status, "APPROVED");
+      assert.strictEqual(fakeCompany.extraData.whatsappTemplates["winter_offer:en"].metaId, "998877");
+    });
+  });
+
+  describe("compileTemplateBody", () => {
+    it("translates friendly {{name}} variables into Meta positional placeholders with samples", () => {
+      const compiled = compileTemplateBody(
+        "Namaskar {{name}} ji from {{village}}! Hi {{name}}, call {{companyPhone}} for {{expoName}}."
+      );
+      assert.strictEqual(
+        compiled.metaBodyText,
+        "Namaskar {{1}} ji from {{2}}! Hi {{1}}, call {{3}} for {{4}}."
+      );
+      assert.deepStrictEqual(compiled.bodyVars, ["name", "village", "companyPhone", "expoName"]);
+      assert.strictEqual(compiled.bodyExamples.length, 4);
+      assert.ok(compiled.previewText.includes("{{name}}"));
     });
   });
 });

@@ -59,6 +59,8 @@ export default function WhatsAppBulkModal({
   onSent,
   activeExpoName = "",
   activeSectorFilter = "",
+  initialTemplateId = "",
+  onOpenTemplates,
 }) {
   // --- Step ---
   // "compose" = Step 1: edit template
@@ -109,10 +111,13 @@ export default function WhatsAppBulkModal({
     getBroadcastConfig()
       .then((c) => {
         setConfig(c);
-        if (c?.templates?.length) setCloudTemplateId((prev) => prev || c.templates[0].id);
+        if (c?.templates?.length) {
+          const preferred = initialTemplateId && c.templates.find((t) => t.id === initialTemplateId || t.name === initialTemplateId);
+          setCloudTemplateId((prev) => preferred?.id || prev || c.templates[0].id);
+        }
       })
       .catch(() => setConfig({ configured: false, templates: [], dailyLimit: 0 }));
-  }, [isOpen, activeExpoName, activeSectorFilter]);
+  }, [isOpen, activeExpoName, activeSectorFilter, initialTemplateId]);
 
   const eligible = useMemo(
     () => leads.filter((l) => l.whatsappConsent !== false && isValidWhatsAppNumber(l.mobile)),
@@ -263,12 +268,28 @@ export default function WhatsAppBulkModal({
           {/* ── Template selector ── */}
           {isAuto ? (
             <div className="form-group" style={{ marginBottom: 12 }}>
-              <label>Approved WhatsApp Template</label>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                <label style={{ margin: 0 }}>Approved WhatsApp Template</label>
+                {onOpenTemplates && (
+                  <button
+                    type="button"
+                    onClick={() => { onClose?.(); onOpenTemplates(); }}
+                    style={{ border: "none", background: "none", color: "var(--primary)", fontSize: "0.78rem", fontWeight: 600, cursor: "pointer", padding: 0 }}
+                  >
+                    + New / Manage Templates
+                  </button>
+                )}
+              </div>
               <select className="form-select" value={cloudTemplateId} onChange={(e) => setCloudTemplateId(e.target.value)}>
                 {config.templates.map((t) => (
-                  <option key={t.id} value={t.id}>{t.label}</option>
+                  <option key={t.id} value={t.id}>{t.label || t.name}</option>
                 ))}
               </select>
+              {config.templates.every((t) => t.status === "STATIC_FALLBACK") && (
+                <div style={{ marginTop: 6, fontSize: "0.76rem", color: "#d97706" }}>
+                  No Meta-approved template found yet — click <b>+ New / Manage Templates</b> to create one and submit for approval.
+                </div>
+              )}
             </div>
           ) : (
             <div className="form-group" style={{ marginBottom: 12 }}>

@@ -10,6 +10,9 @@ import {
   uploadMedia,
   verifyWebhook,
   receiveWebhook,
+  getWhatsAppTemplates,
+  createWhatsAppTemplate,
+  removeWhatsAppTemplate,
 } from "../controllers/expoController.js";
 import { ApiError } from "../utils/apiError.js";
 
@@ -34,10 +37,16 @@ const handleUpload = (req, res, next) =>
     next();
   });
 
+const handleOptionalUpload = (req, res, next) =>
+  req.is("multipart/form-data") ? handleUpload(req, res, next) : next();
+
 router.get("/", getLeads);
 router.post("/", createLead);
 router.get("/webhook", verifyWebhook);
 router.post("/webhook", receiveWebhook);
+router.get("/templates", getWhatsAppTemplates);
+router.post("/templates", handleOptionalUpload, createWhatsAppTemplate);
+router.delete("/templates/:name", removeWhatsAppTemplate);
 router.get("/broadcast/config", getBroadcastConfig);
 router.post("/broadcast/send", sendBroadcast);
 router.post("/broadcast", markWhatsAppBroadcast);
