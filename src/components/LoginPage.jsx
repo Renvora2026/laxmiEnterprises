@@ -208,7 +208,7 @@ export default function LoginPage({
                 <input
                   type="text"
                   className={`login-input ${errors.username ? "is-invalid" : ""}`}
-                  placeholder="admin@laxmienterprises.com"
+                  placeholder="Enter your email or username"
                   value={username}
                   onChange={(e) => {
                     setUsername(e.target.value);
