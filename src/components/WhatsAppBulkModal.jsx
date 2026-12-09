@@ -280,14 +280,23 @@ export default function WhatsAppBulkModal({
                   </button>
                 )}
               </div>
-              <select className="form-select" value={cloudTemplateId} onChange={(e) => setCloudTemplateId(e.target.value)}>
-                {config.templates.map((t) => (
-                  <option key={t.id} value={t.id}>{t.label || t.name}</option>
-                ))}
+              <select
+                className="form-select"
+                value={cloudTemplateId}
+                onChange={(e) => setCloudTemplateId(e.target.value)}
+                disabled={config.templates.length === 0}
+              >
+                {config.templates.length === 0 ? (
+                  <option value="">No Meta-approved templates available</option>
+                ) : (
+                  config.templates.map((t) => (
+                    <option key={t.id} value={t.id}>{t.label || t.name}</option>
+                  ))
+                )}
               </select>
-              {config.templates.every((t) => t.status === "STATIC_FALLBACK") && (
+              {(config.templates.length === 0 || config.templates.every((t) => t.status === "STATIC_FALLBACK")) && (
                 <div style={{ marginTop: 6, fontSize: "0.76rem", color: "#d97706" }}>
-                  No Meta-approved template found yet — click <b>+ New / Manage Templates</b> to create one and submit for approval.
+                  No Meta-approved template found yet — click <b>+ New / Manage Templates</b> to create one or check approval status.
                 </div>
               )}
             </div>
@@ -626,7 +635,7 @@ export default function WhatsAppBulkModal({
                 type="button"
                 className="primary"
                 onClick={() => setStep("send")}
-                disabled={eligible.length === 0 || (!isAuto && !text.trim())}
+                disabled={eligible.length === 0 || (isAuto ? !cloudTemplate : !text.trim())}
                 style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700 }}
               >
                 Next: Review & Send <ChevronRight size={15} />

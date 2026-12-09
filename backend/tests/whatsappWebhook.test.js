@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import crypto from "crypto";
 import { ExpoLead } from "../src/models/ExpoLead.js";
 import { Company } from "../src/models/Company.js";
-import { verifyWebhook, receiveWebhook, compileTemplateBody } from "../src/controllers/expoController.js";
+import { verifyWebhook, receiveWebhook, compileTemplateBody, syncTemplatesWithMeta, removeWhatsAppTemplate } from "../src/controllers/expoController.js";
 import { isWebhookSignatureValid } from "../src/services/whatsappCloudService.js";
 
 function createMockRes() {
@@ -258,6 +258,73 @@ describe("WhatsApp Cloud Webhook", () => {
       assert.deepStrictEqual(compiled.bodyVars, ["name", "village", "companyPhone", "expoName"]);
       assert.strictEqual(compiled.bodyExamples.length, 4);
       assert.ok(compiled.previewText.includes("{{name}}"));
+    });
+  });
+
+  describe("template deletion sync", () => {
+    const origWaba = process.env.WHATSAPP_WABA_ID;
+    const origToken = process.env.WHATSAPP_ACCESS_TOKEN;
+    const origPhone = process.env.WHATSAPP_PHONE_NUMBER_ID;
+
+    afterEach(() => {
+      if (origWaba === undefined) delete process.env.WHATSAPP_WABA_ID; else process.env.WHATSAPP_WABA_ID = origWaba;
+      if (origToken === undefined) delete process.env.WHATSAPP_ACCESS_TOKEN; else process.env.WHATSAPP_ACCESS_TOKEN = origToken;
+      if (origPhone === undefined) delete process.env.WHATSAPP_PHONE_NUMBER_ID; else process.env.WHATSAPP_PHONE_NUMBER_ID = origPhone;
+    });
+
+    it("prunes templates from CRM when deleted on Meta (even if 0 templates remain)", async () => {
+      process.env.WHATSAPP_WABA_ID = "1405203801451949";
+      process.env.WHATSAPP_ACCESS_TOKEN = "test_token";
+      process.env.WHATSAPP_PHONE_NUMBER_ID = "1423208400880877";
+
+      const fakeCompany = {
+        extraData: {
+          whatsappTemplates: {
+            "winter_silage_offer:en": { id: "winter_silage_offer:en", name: "winter_silage_offer", status: "PENDING" },
+          },
+        },
+        async update(patch) {
+          this.extraData = patch.extraData;
+        },
+      };
+      mock.method(Company, "findOrCreate", async () => [fakeCompany, false]);
+      mock.method(globalThis, "fetch", async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ data: [] }),
+      }));
+
+      const synced = await syncTemplatesWithMeta();
+      assert.strictEqual(synced.templates.length, 0);
+      assert.deepStrictEqual(fakeCompany.extraData.whatsappTemplates, {});
+    });
+
+    it("deletes from CRM even if Meta reports template already deleted", async () => {
+      process.env.WHATSAPP_WABA_ID = "1405203801451949";
+      process.env.WHATSAPP_ACCESS_TOKEN = "test_token";
+      process.env.WHATSAPP_PHONE_NUMBER_ID = "1423208400880877";
+
+      const fakeCompany = {
+        extraData: {
+          whatsappTemplates: {
+            "winter_silage_offer:en": { id: "winter_silage_offer:en", name: "winter_silage_offer", status: "PENDING" },
+          },
+        },
+        async update(patch) {
+          this.extraData = patch.extraData;
+        },
+      };
+      mock.method(Company, "findOrCreate", async () => [fakeCompany, false]);
+      mock.method(globalThis, "fetch", async () => ({
+        ok: false,
+        status: 400,
+        json: async () => ({ error: { message: "Message template not found" } }),
+      }));
+
+      const res = createMockRes();
+      await removeWhatsAppTemplate({ params: { name: "winter_silage_offer" } }, res, () => {});
+      assert.strictEqual(res.statusCode, 200);
+      assert.deepStrictEqual(fakeCompany.extraData.whatsappTemplates, {});
     });
   });
 });

@@ -112,14 +112,15 @@ const inferBodyVarsFromMeta = (components = []) => {
   return Array.from({ length: maxN }, (_, i) => POSITIONAL_DEFAULTS[i] || "remark");
 };
 
-const syncTemplatesWithMeta = async () => {
+export const syncTemplatesWithMeta = async () => {
   const company = await getOrCreateCompany();
   const extra = company.extraData || {};
   const storedMap = { ...(extra.whatsappTemplates || {}) };
 
   let metaList = [];
   let metaSyncError = null;
-  if (isWabaConfigured()) {
+  const wabaReady = isWabaConfigured();
+  if (wabaReady) {
     try {
       metaList = await fetchMetaTemplates();
     } catch (err) {
@@ -143,11 +144,12 @@ const syncTemplatesWithMeta = async () => {
     const bodyVars = prev.bodyVars || staticDef?.bodyVars || inferBodyVarsFromMeta(m.components);
     const preview = prev.preview || staticDef?.preview || metaPreviewFromComponents(m.components, bodyVars);
     const label = prev.label || staticDef?.label || m.name.replace(/_/g, " ");
+    const cleanRejectedReason = m.rejected_reason && m.rejected_reason !== "NONE" ? m.rejected_reason : "";
 
     if (prev.status && prev.status !== "APPROVED" && m.status === "APPROVED") {
       newlyApproved.push({ id: key, name: m.name, label });
     } else if (prev.status && prev.status !== "REJECTED" && m.status === "REJECTED") {
-      newlyRejected.push({ id: key, name: m.name, label, reason: m.rejected_reason || "" });
+      newlyRejected.push({ id: key, name: m.name, label, reason: cleanRejectedReason });
     }
 
     const nextEntry = {
@@ -162,7 +164,7 @@ const syncTemplatesWithMeta = async () => {
       bodyVars,
       preview,
       status: m.status,
-      rejectedReason: m.rejected_reason || "",
+      rejectedReason: cleanRejectedReason,
       updatedAt: new Date().toISOString(),
     };
     if (JSON.stringify(prev) !== JSON.stringify(nextEntry)) {
@@ -171,20 +173,27 @@ const syncTemplatesWithMeta = async () => {
     }
   }
 
+  // If Meta sync succeeded, prune any templates that were deleted from Meta
+  if (wabaReady && !metaSyncError) {
+    for (const k of Object.keys(storedMap)) {
+      if (!seenKeys.has(k)) {
+        delete storedMap[k];
+        dirty = true;
+      }
+    }
+  }
+
   if (dirty) {
     await company.update({ extraData: { ...extra, whatsappTemplates: storedMap } });
   }
 
-  // Merge live Meta entries + any locally created pending entries if Meta fetch failed
-  const merged = metaList.length
-    ? Array.from(seenKeys).map((k) => storedMap[k])
-    : [
-        ...Object.values(storedMap),
-        ...WHATSAPP_CLOUD_TEMPLATES.filter((t) => !storedMap[`${t.name}:${t.language}`]).map((t) => ({
-          ...t,
-          status: "STATIC_FALLBACK",
-        })),
-      ];
+  // Live Meta list is authoritative when WABA sync succeeded (even if 0 templates exist)
+  const merged =
+    wabaReady && !metaSyncError
+      ? Array.from(seenKeys).map((k) => storedMap[k])
+      : wabaReady
+      ? Object.values(storedMap)
+      : WHATSAPP_CLOUD_TEMPLATES.map((t) => ({ ...t, status: "STATIC_FALLBACK" }));
 
   return { company, templates: merged, newlyApproved, newlyRejected, metaSyncError };
 };
@@ -321,9 +330,11 @@ export const markWhatsAppBroadcast = asyncHandler(async (req, res) => {
 
 /** Tells the frontend whether automatic sending is set up, and which templates are approved */
 export const getBroadcastConfig = asyncHandler(async (req, res) => {
-  const { templates } = await syncTemplatesWithMeta();
+  const { templates, metaSyncError } = await syncTemplatesWithMeta();
   const approved = templates.filter((t) => t.status === "APPROVED");
-  const usable = approved.length > 0 ? approved : WHATSAPP_CLOUD_TEMPLATES;
+  const usable = isWabaConfigured() && !metaSyncError
+    ? approved
+    : (approved.length > 0 ? approved : WHATSAPP_CLOUD_TEMPLATES);
 
   return ApiResponse.success(
     res,
@@ -419,9 +430,17 @@ export const createWhatsAppTemplate = asyncHandler(async (req, res) => {
 export const removeWhatsAppTemplate = asyncHandler(async (req, res) => {
   const { name } = req.params;
   if (!name) throw ApiError.badRequest("Template name is required");
-  if (!isWabaConfigured()) throw ApiError.badRequest("WHATSAPP_WABA_ID is not configured on the server");
 
-  await deleteMetaTemplate(name);
+  if (isWabaConfigured()) {
+    try {
+      await deleteMetaTemplate(name);
+    } catch (err) {
+      // If it was already deleted directly in Meta WhatsApp Manager, still clean up our CRM record
+      if (!/not found|does not exist|no template/i.test(String(err.message || ""))) {
+        throw err;
+      }
+    }
+  }
 
   const company = await getOrCreateCompany();
   const extra = company.extraData || {};

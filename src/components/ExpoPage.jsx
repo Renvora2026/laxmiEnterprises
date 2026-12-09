@@ -82,6 +82,11 @@ export default function ExpoPage({
         canCreateImageTemplate: !!data?.canCreateImageTemplate,
       });
 
+      const activeIds = new Set(list.map((t) => t.id));
+      setApprovedNotice((prev) => (prev && !activeIds.has(prev.id) ? null : prev));
+      setRejectedNotice((prev) => (prev && !activeIds.has(prev.id) ? null : prev));
+      setPreselectedTemplateId((prev) => (prev && !activeIds.has(prev) ? "" : prev));
+
       if (data?.newlyApproved?.length) {
         const first = data.newlyApproved[0];
         setApprovedNotice(first);
@@ -750,6 +755,15 @@ export default function ExpoPage({
         canCreateImageTemplate={templateState.canCreateImageTemplate}
         company={company}
         onRefreshTemplates={refreshTemplates}
+        onTemplateDeleted={(deletedName) => {
+          setTemplateState((prev) => ({
+            ...prev,
+            templates: prev.templates.filter((t) => t.name !== deletedName),
+          }));
+          setApprovedNotice((prev) => (prev?.name === deletedName ? null : prev));
+          setRejectedNotice((prev) => (prev?.name === deletedName ? null : prev));
+          setPreselectedTemplateId((prev) => (prev.startsWith(`${deletedName}:`) ? "" : prev));
+        }}
         onUseTemplate={(tpl) => {
           setTemplateModalOpen(false);
           setPreselectedTemplateId(tpl.id);

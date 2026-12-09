@@ -43,6 +43,7 @@ export default function WhatsAppTemplateModal({
   canCreateImageTemplate = false,
   company = {},
   onRefreshTemplates,
+  onTemplateDeleted,
   onUseTemplate,
   showToast,
 }) {
@@ -134,10 +135,11 @@ export default function WhatsAppTemplateModal({
   };
 
   const handleDelete = async (tpl) => {
-    if (!window.confirm(`Delete template "${tpl.label || tpl.name}" from Meta?`)) return;
+    if (!window.confirm(`Delete template "${tpl.label || tpl.name}" from Meta and this CRM?`)) return;
     setDeletingName(tpl.name);
     try {
       await deleteWhatsAppTemplate(tpl.name);
+      onTemplateDeleted?.(tpl.name);
       showToast?.(`✓ Deleted template "${tpl.label || tpl.name}"`);
       await onRefreshTemplates?.(false);
     } catch (err) {
