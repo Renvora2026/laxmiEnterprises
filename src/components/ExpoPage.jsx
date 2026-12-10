@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from "react";
 import {
   Users, Plus, Search, MessageCircle, MapPin, CheckCircle2, Send,
-  Building2, Wheat, Milk, Tractor, Eye, X, Phone, Calendar, Sparkles, Clock, AlertCircle
+  Building2, Wheat, Milk, Tractor, Eye, X, Phone, Calendar, Sparkles, Clock, AlertCircle, RefreshCw, Trash2
 } from "lucide-react";
 import ExpoLeadModal from "./ExpoLeadModal";
 import ExpoLeadViewModal from "./ExpoLeadViewModal";
@@ -10,7 +10,7 @@ import WhatsAppTemplateModal from "./WhatsAppTemplateModal";
 import MobileRecordCard from "./responsive/MobileRecordCard";
 import ResponsiveKpiGrid from "./responsive/ResponsiveKpiGrid";
 import ResponsiveDataTable from "./responsive/ResponsiveDataTable";
-import { createExpoLead, updateExpoLead, getWhatsAppTemplates } from "../services/expoApi";
+import { createExpoLead, updateExpoLead, getWhatsAppTemplates, deleteWhatsAppTemplate } from "../services/expoApi";
 
 // Field-name fallbacks
 const getMobile = (l) => l.mobile || l.mobileNumber || l.phone || l.contact || "";
@@ -71,8 +71,20 @@ export default function ExpoPage({
   });
   const [approvedNotice, setApprovedNotice] = useState(null);
   const [rejectedNotice, setRejectedNotice] = useState(null);
+  const [syncingTemplates, setSyncingTemplates] = useState(false);
+
+  const handleTemplateDeletedLocal = useCallback((deletedName) => {
+    setTemplateState((prev) => ({
+      ...prev,
+      templates: prev.templates.filter((t) => t.name !== deletedName),
+    }));
+    setApprovedNotice((prev) => (prev?.name === deletedName ? null : prev));
+    setRejectedNotice((prev) => (prev?.name === deletedName ? null : prev));
+    setPreselectedTemplateId((prev) => (prev.startsWith(`${deletedName}:`) ? "" : prev));
+  }, []);
 
   const refreshTemplates = useCallback(async (notifyManual = false) => {
+    if (notifyManual) setSyncingTemplates(true);
     try {
       const data = await getWhatsAppTemplates();
       const list = Array.isArray(data?.templates) ? data.templates : [];
@@ -102,8 +114,22 @@ export default function ExpoPage({
       }
     } catch {
       // Ignore silent background sync errors
+    } finally {
+      if (notifyManual) setSyncingTemplates(false);
     }
   }, [showToast]);
+
+  const handleDeleteTemplateFromCard = async (tpl) => {
+    if (!window.confirm(`Delete template "${tpl.label || tpl.name}" from Meta and this CRM?`)) return;
+    try {
+      await deleteWhatsAppTemplate(tpl.name);
+      handleTemplateDeletedLocal(tpl.name);
+      showToast?.(`✓ Deleted template "${tpl.label || tpl.name}"`);
+      refreshTemplates(false);
+    } catch (err) {
+      showToast?.(`⚠ ${err.message}`);
+    }
+  };
 
   useEffect(() => {
     refreshTemplates(false);
@@ -416,6 +442,118 @@ export default function ExpoPage({
           </div>
         </div>
       </ResponsiveKpiGrid>
+
+      {/* VISIBLE WHATSAPP TEMPLATES SECTION (Approved / Pending / Rejected) */}
+      <div className="card" style={{ marginBottom: 16, padding: "14px 18px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, fontSize: "0.95rem" }}>
+              <Sparkles size={16} style={{ color: "var(--primary)" }} />
+              <span>WhatsApp Offer Templates</span>
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: "0.74rem", fontWeight: 700 }}>
+              <span style={{ padding: "2px 9px", borderRadius: 20, background: "rgba(16, 185, 129, 0.12)", color: "#059669" }}>
+                {templateState.templates.filter((t) => t.status === "APPROVED").length} Approved
+              </span>
+              <span style={{ padding: "2px 9px", borderRadius: 20, background: "rgba(245, 158, 11, 0.14)", color: "#d97706" }}>
+                {pendingTemplates.length} Pending
+              </span>
+              {templateState.templates.some((t) => t.status === "REJECTED") && (
+                <span style={{ padding: "2px 9px", borderRadius: 20, background: "rgba(239, 68, 68, 0.12)", color: "#dc2626" }}>
+                  {templateState.templates.filter((t) => t.status === "REJECTED").length} Rejected
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="outline"
+              onClick={() => refreshTemplates(true)}
+              disabled={syncingTemplates}
+              style={{ fontSize: "0.8rem", padding: "6px 11px", display: "flex", alignItems: "center", gap: 5 }}
+            >
+              <RefreshCw size={13} className={syncingTemplates ? "spin" : ""} />
+              {syncingTemplates ? "Checking..." : "Check Status"}
+            </button>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => setTemplateModalOpen(true)}
+              style={{ fontSize: "0.8rem", padding: "6px 12px", display: "flex", alignItems: "center", gap: 5 }}
+            >
+              <Plus size={14} /> Manage / New Template
+            </button>
+          </div>
+        </div>
+
+        {templateState.templates.length === 0 ? (
+          <div style={{ padding: "12px 14px", borderRadius: 10, border: "1px dashed var(--border)", fontSize: "0.84rem", color: "var(--text-muted)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <span>No WhatsApp templates on Meta yet. Create your first offer template to submit for verification.</span>
+            <button type="button" className="outline" onClick={() => setTemplateModalOpen(true)} style={{ fontSize: "0.8rem", padding: "5px 10px" }}>
+              + Create Template
+            </button>
+          </div>
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(270px, 1fr))", gap: 10 }}>
+            {templateState.templates.map((tpl) => {
+              const st = String(tpl.status || "PENDING").toUpperCase();
+              const isApp = st === "APPROVED";
+              const isRej = st === "REJECTED";
+              const pillBg = isApp ? "rgba(16, 185, 129, 0.12)" : isRej ? "rgba(239, 68, 68, 0.12)" : "rgba(245, 158, 11, 0.14)";
+              const pillColor = isApp ? "#059669" : isRej ? "#dc2626" : "#d97706";
+              return (
+                <div key={tpl.id || tpl.name} style={{ border: "1px solid var(--border)", borderRadius: 10, padding: "11px 13px", background: "var(--surface)", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 8 }}>
+                  <div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                      <strong style={{ fontSize: "0.88rem", color: "var(--text-main)" }}>{tpl.label || tpl.name}</strong>
+                      <span style={{ fontSize: "0.7rem", fontWeight: 700, padding: "2px 8px", borderRadius: 20, background: pillBg, color: pillColor, whiteSpace: "nowrap" }}>
+                        {isApp ? "Approved" : isRej ? "Rejected" : "Pending"}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginTop: 2 }}>
+                      <code>{tpl.name}</code> • {tpl.language || "en"} • {tpl.category || "MARKETING"}
+                    </div>
+                    {tpl.preview && (
+                      <div style={{ fontSize: "0.77rem", color: "var(--text-muted)", marginTop: 6, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                        {tpl.preview}
+                      </div>
+                    )}
+                    {isRej && tpl.rejectedReason && (
+                      <div style={{ fontSize: "0.74rem", color: "#dc2626", marginTop: 4 }}>
+                        Reason: {tpl.rejectedReason}
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
+                    {templateState.wabaConfigured && (
+                      <button
+                        type="button"
+                        className="outline"
+                        onClick={() => handleDeleteTemplateFromCard(tpl)}
+                        style={{ fontSize: "0.74rem", padding: "4px 8px", color: "var(--danger)", display: "flex", alignItems: "center", gap: 4 }}
+                      >
+                        <Trash2 size={12} /> Delete
+                      </button>
+                    )}
+                    {isApp && (
+                      <button
+                        type="button"
+                        className="primary"
+                        onClick={() => { setPreselectedTemplateId(tpl.id); setWhatsAppModalOpen(true); }}
+                        style={{ background: "#25D366", borderColor: "#25D366", color: "#fff", fontSize: "0.75rem", padding: "4px 10px", fontWeight: 700, display: "flex", alignItems: "center", gap: 4 }}
+                      >
+                        <Send size={12} /> Send
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {/* TABLE CARD */}
       <div className="card table-card" style={{ maxWidth: "100%", overflow: "hidden" }}>
@@ -755,15 +893,7 @@ export default function ExpoPage({
         canCreateImageTemplate={templateState.canCreateImageTemplate}
         company={company}
         onRefreshTemplates={refreshTemplates}
-        onTemplateDeleted={(deletedName) => {
-          setTemplateState((prev) => ({
-            ...prev,
-            templates: prev.templates.filter((t) => t.name !== deletedName),
-          }));
-          setApprovedNotice((prev) => (prev?.name === deletedName ? null : prev));
-          setRejectedNotice((prev) => (prev?.name === deletedName ? null : prev));
-          setPreselectedTemplateId((prev) => (prev.startsWith(`${deletedName}:`) ? "" : prev));
-        }}
+        onTemplateDeleted={handleTemplateDeletedLocal}
         onUseTemplate={(tpl) => {
           setTemplateModalOpen(false);
           setPreselectedTemplateId(tpl.id);
